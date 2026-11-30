@@ -42,6 +42,8 @@ void main() {
       await history.saveConfirmed(
         RecognitionRecord(
           id: 'record-1',
+          incorrect: true,
+          note: 'AI dự đoán B.',
           signCode: fixture.code,
           label: fixture.label,
           confirmedAt: timestamp,
@@ -60,10 +62,10 @@ void main() {
         (await reopenedDictionary.findByCode(fixture.code))?.label,
         fixture.label,
       );
-      expect(
-        (await reopenedHistory.watchHistory().first).single.id,
-        'record-1',
-      );
+      final restored = (await reopenedHistory.watchHistory().first).single;
+      expect(restored.id, 'record-1');
+      expect(restored.incorrect, isTrue);
+      expect(restored.note, 'AI dự đoán B.');
       final version = await database
           .customSelect('PRAGMA user_version')
           .getSingle();

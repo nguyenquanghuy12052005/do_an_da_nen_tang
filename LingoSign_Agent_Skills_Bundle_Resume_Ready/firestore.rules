@@ -68,6 +68,45 @@ service cloud.firestore {
           && request.resource.data.committedAt == request.time;
         allow update, delete: if admin();
       }
+      match /practiceSessions/{sessionId} {
+        function validSession() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['startedAt', 'targets', 'questionCount',
+              'answeredCount', 'correctCount', 'gradedCount', 'complete', 'answers'])
+            && d.startedAt is timestamp
+            && d.targets is list && d.answers is list
+            && d.questionCount == d.targets.size()
+            && d.questionCount > 0 && d.questionCount <= 30
+            && d.answeredCount == d.answers.size()
+            && d.answeredCount <= d.questionCount
+            && d.correctCount is int && d.gradedCount is int
+            && d.correctCount >= 0 && d.correctCount <= d.gradedCount
+            && d.gradedCount <= d.answeredCount
+            && d.complete == (d.answeredCount == d.questionCount);
+        }
+        allow read: if admin() || (active() && request.auth.uid == uid);
+        allow create: if active() && request.auth.uid == uid && validSession();
+        allow update: if active() && request.auth.uid == uid && validSession()
+          && request.resource.data.startedAt == resource.data.startedAt
+          && request.resource.data.targets == resource.data.targets
+          && request.resource.data.answeredCount > resource.data.answeredCount;
+      }
+      match /recognitionHistory/{recordId} {
+        function validRecognition() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['confirmedAt', 'signCode', 'label', 'deletedAt'])
+            && d.confirmedAt is timestamp
+            && d.signCode is string && d.signCode.size() <= 100
+            && d.label is string && d.label.size() <= 256
+            && (d.deletedAt == null || d.deletedAt is timestamp);
+        }
+        allow read: if admin() || (active() && request.auth.uid == uid);
+        allow create: if active() && request.auth.uid == uid && validRecognition();
+        allow update: if active() && request.auth.uid == uid && validRecognition()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deletedAt'])
+          && request.resource.data.deletedAt is timestamp
+          && (resource.data.deletedAt == null || request.resource.data.deletedAt > resource.data.deletedAt);
+      }
     }
     function validContent(kind) {
       let d = request.resource.data;

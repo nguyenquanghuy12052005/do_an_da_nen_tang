@@ -5,20 +5,25 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../learning/domain/practice_session.dart';
 import '../domain/entities/sync_operation.dart';
 import '../domain/repositories/sync_remote.dart';
+import 'firestore_record_projection.dart';
 
 class FirestoreSyncRemote implements SyncRemote {
   FirestoreSyncRemote(this.firestore, String uid)
-    : events = firestore.collection('users').doc(uid).collection('syncEvents');
+    : _user = firestore.collection('users').doc(uid);
 
   final FirebaseFirestore firestore;
-  final CollectionReference<Map<String, dynamic>> events;
+  final DocumentReference<Map<String, dynamic>> _user;
+  CollectionReference<Map<String, dynamic>> get events =>
+      _user.collection('syncEvents');
   static const _timeout = Duration(seconds: 10);
 
   @override
   Future<void> push(SyncOperation operation) {
     final console = _consoleFields(operation);
-    final event = events.doc('${console.title} - ${operation.id}');
-    final legacyEvent = events.doc(operation.id);
+    final event = events.doc(operation.id);
+    final legacyEvent = events.doc('${console.title} - ${operation.id}');
+    final projection = FirestoreRecordProjection.fromRecord(operation.record);
+    final view = _user.collection(projection.collection).doc(projection.id);
     final payload = jsonEncode(operation.record);
     return firestore
         .runTransaction<void>((transaction) async {
@@ -26,19 +31,27 @@ class FirestoreSyncRemote implements SyncRemote {
           if (!existing.exists) {
             existing = await transaction.get(legacyEvent);
           }
-          if (existing.exists) {
-            if (existing.data()?['payload'] != payload) {
-              throw StateError(
-                'Sync operation ID already has a different payload',
-              );
-            }
-            return;
+          if (existing.exists && existing.data()?['payload'] != payload) {
+            throw StateError(
+              'Sync operation ID already has a different payload',
+            );
           }
-          transaction.set(event, {
-            'payload': payload,
-            ...console.fields,
-            'committedAt': FieldValue.serverTimestamp(),
-          });
+          final current = await transaction.get(view);
+          if (!existing.exists) {
+            transaction.set(event, {
+              'payload': payload,
+              ...console.fields,
+              'committedAt': FieldValue.serverTimestamp(),
+            });
+          }
+          final fields = current.data();
+          final deletedAt = fields?['deletedAt'];
+          if (deletedAt is Timestamp) {
+            fields!['deletedAt'] = deletedAt.millisecondsSinceEpoch;
+          }
+          if (projection.supersedes(fields)) {
+            transaction.set(view, projection.firestoreFields);
+          }
         })
         .timeout(_timeout);
   }
@@ -69,15 +82,6 @@ class FirestoreSyncRemote implements SyncRemote {
           'details': {
             'completed': session.complete,
             'skipped': session.answers.length - session.gradedCount,
-            'answers': session.answers
-                .map(
-                  (answer) => {
-                    'target': answer.target,
-                    'recognized': answer.predicted,
-                    'result': _answerResult(answer),
-                  },
-                )
-                .toList(),
           },
         },
       );

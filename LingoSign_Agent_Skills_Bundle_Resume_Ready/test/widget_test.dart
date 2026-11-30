@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lingosign_ai/app/app.dart';
@@ -104,58 +104,91 @@ class FakePhotoCamera extends FakeCameraGateway implements HistoryPhotoCamera {
 }
 
 void main() {
-  testWidgets('manual confirmation freezes the result and saves only once', (
-    tester,
-  ) async {
-    final camera = FakeCameraGateway();
-    final history = FakeHistory();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          cameraGatewayProvider.overrideWithValue(camera),
-          historyRepositoryProvider.overrideWithValue(history),
-        ],
-        child: const LingoSignApp(),
-      ),
-    );
-    await tester.scrollUntilVisible(find.text('Tự lưu kết quả nhận diện'), 300);
-    await tester.tap(find.text('Tự lưu kết quả nhận diện'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Bắt đầu camera'), -300);
-    await tester.tap(find.text('Bắt đầu camera'));
-    await tester.pumpAndSettle();
-
-    Future<void> emit(String label) async {
-      camera.predictionEvents.add(
-        RecognitionPrediction(
-          labelId: label,
-          confidence: .9,
-          timestamp: DateTime.utc(2026),
-          isStable: false,
+  testWidgets(
+    'manual confirmation corrects a frozen result, saves once and reads the phrase',
+    (tester) async {
+      final camera = FakeCameraGateway();
+      final history = FakeHistory();
+      String? spoken;
+      const channel = MethodChannel('lingosign/device');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'speak') spoken = call.arguments as String;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            cameraGatewayProvider.overrideWithValue(camera),
+            historyRepositoryProvider.overrideWithValue(history),
+            supportedPracticeLabelsProvider.overrideWith(
+              (ref) async => {'A', 'B', 'C'},
+            ),
+          ],
+          child: const LingoSignApp(),
         ),
       );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-    }
+      await tester.scrollUntilVisible(
+        find.text('Tự lưu kết quả nhận diện'),
+        300,
+      );
+      await tester.tap(find.text('Tự lưu kết quả nhận diện'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Bắt đầu camera'), -300);
+      await tester.tap(find.text('Bắt đầu camera'));
+      await tester.pumpAndSettle();
 
-    await emit('A');
-    await tester.scrollUntilVisible(find.text('Thử lại'), 250);
-    await emit('B');
-    expect(find.textContaining('Kết quả: A'), findsOneWidget);
-    expect(history.records, isEmpty);
-    await tester.ensureVisible(find.text('Thử lại'));
-    await tester.tap(find.text('Thử lại'));
-    await tester.pump();
-    expect(history.records, isEmpty);
-    await emit('B');
-    await tester.ensureVisible(find.text('Lưu kết quả'));
-    await tester.tap(find.text('Lưu kết quả'));
-    await tester.tap(find.text('Lưu kết quả'));
-    await tester.pump();
-    expect(history.records.single.label, 'B');
-    await tester.pumpWidget(const SizedBox());
-    await camera.predictionEvents.close();
-  });
+      Future<void> emit(String label) async {
+        camera.predictionEvents.add(
+          RecognitionPrediction(
+            labelId: label,
+            confidence: .9,
+            timestamp: DateTime.utc(2026),
+            isStable: false,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      await emit('A');
+      await tester.scrollUntilVisible(find.text('Thử lại'), 250);
+      await emit('B');
+      await tester.scrollUntilVisible(find.textContaining('Kết quả: A'), -120);
+      expect(find.textContaining('Kết quả: A'), findsOneWidget);
+      expect(history.records, isEmpty);
+      await tester.scrollUntilVisible(find.text('Thử lại'), 100);
+      await tester.tap(find.text('Thử lại'));
+      await tester.pump();
+      expect(history.records, isEmpty);
+      await emit('B');
+      await tester.scrollUntilVisible(find.text('Sửa ký hiệu'), 150);
+      await tester.tap(find.text('Sửa ký hiệu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, 'C'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chữ bạn chọn: C'), findsOneWidget);
+      await tester.ensureVisible(find.text('Lưu kết quả'));
+      await tester.tap(find.text('Lưu kết quả'));
+      await tester.tap(find.text('Lưu kết quả'));
+      await tester.pump();
+      expect(history.records.single.label, 'C');
+      expect(history.records.single.note, contains('AI dự đoán B'));
+      expect(history.records.single.confidence, isNull);
+      await tester.scrollUntilVisible(
+        find.text('Đọc'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Đọc'));
+      await tester.pumpAndSettle();
+      expect(spoken, 'C');
+      await tester.pumpWidget(const SizedBox());
+      await camera.predictionEvents.close();
+    },
+  );
 
   testWidgets('progress, weak rejection and optional duplicate suppression', (
     tester,

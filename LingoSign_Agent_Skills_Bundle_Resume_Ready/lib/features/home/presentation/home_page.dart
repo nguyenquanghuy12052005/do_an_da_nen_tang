@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lingosign_ai/app/camera_gateway.dart';
 import 'package:lingosign_ai/app/local_data_providers.dart';
@@ -42,6 +43,72 @@ class _HomePageState extends ConsumerState<HomePage>
   bool _avoidDuplicates = false;
   bool _autoSave = true;
   RecognitionPrediction? _pendingConfirmation;
+  String? _correctedLabel;
+  String _phrase = '';
+
+  Future<void> _correctPrediction(RecognitionPrediction prediction) async {
+    final supported = await ref
+        .read(supportedPracticeLabelsProvider.future)
+        .catchError((Object _) => <String>{});
+    if (!mounted || !identical(_pendingConfirmation, prediction)) return;
+    if (supported.isEmpty) {
+      setState(
+        () => _recognitionStatus = 'Không tải được danh sách ký hiệu để sửa.',
+      );
+      return;
+    }
+    final labels = supported.toList()..sort();
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Chọn ký hiệu đúng'),
+        scrollable: true,
+        content: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final label in labels)
+              OutlinedButton(
+                onPressed: () => Navigator.pop(dialogContext, label),
+                child: Text(label),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Hủy'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        selected == null ||
+        !identical(_pendingConfirmation, prediction)) {
+      return;
+    }
+    setState(() => _correctedLabel = selected);
+  }
+
+  Future<void> _readPhrase() async {
+    try {
+      await const MethodChannel('lingosign/device')
+          .invokeMethod<void>('speak', _phrase.trim());
+    } on PlatformException {
+      if (mounted) _speechUnavailable();
+    } on MissingPluginException {
+      if (mounted) _speechUnavailable();
+    }
+  }
+
+  void _speechUnavailable() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Thiết bị chưa có giọng tiếng Việt ngoại tuyến.'),
+      ),
+    );
+  }
+
   bool _noHand = true;
   String? _recognitionStatus;
   final _progress = ValueNotifier<double>(0);
@@ -117,6 +184,7 @@ class _HomePageState extends ConsumerState<HomePage>
     _resetWindow();
     setState(() {
       _pendingConfirmation = null;
+      _correctedLabel = null;
       _latestPrediction = null;
       _recognitionStatus = null;
     });
@@ -128,6 +196,9 @@ class _HomePageState extends ConsumerState<HomePage>
         (!_autoSave && !identical(_pendingConfirmation, best))) {
       return;
     }
+    final manual = !_autoSave;
+    final label = _correctedLabel ?? best.labelId!;
+    final corrected = label != best.labelId;
     _saveInProgress = true;
     setState(() {
       _pendingConfirmation = null;
@@ -137,10 +208,14 @@ class _HomePageState extends ConsumerState<HomePage>
     final now = DateTime.now();
     final record = RecognitionRecord(
       id: '${now.microsecondsSinceEpoch}-${_recordSequence++}',
-      signCode: best.labelId!,
-      label: best.labelId!,
+      signCode: label,
+      label: label,
       confirmedAt: now,
-      confidence: best.confidence,
+      confidence: corrected ? null : best.confidence,
+      incorrect: corrected,
+      note: corrected
+          ? 'AI dự đoán ${best.labelId} (${(best.confidence * 100).round()}%).'
+          : null,
     );
     final repository = ref.read(historyRepositoryProvider);
     final camera = _gateway;
@@ -152,7 +227,11 @@ class _HomePageState extends ConsumerState<HomePage>
         final bytes = await photo;
         await repository.saveConfirmed(record, photo: bytes);
         if (mounted && _active && identical(_latestPrediction, best)) {
-          setState(() => _recognitionStatus = 'Đã lưu kết quả vào lịch sử.');
+          setState(() {
+            _correctedLabel = null;
+            if (manual && RegExp(r'^[A-Z]$').hasMatch(label)) _phrase += label;
+            _recognitionStatus = 'Đã lưu kết quả vào lịch sử.';
+          });
         }
         if (photo != null && bytes == null && mounted) {
           setState(
@@ -227,6 +306,7 @@ class _HomePageState extends ConsumerState<HomePage>
       _message = null;
       _latestPrediction = null;
       _pendingConfirmation = null;
+      _correctedLabel = null;
       _noHand = true;
       _recognitionStatus = null;
       _savePolicy.reset();
@@ -289,6 +369,7 @@ class _HomePageState extends ConsumerState<HomePage>
       setState(() {
         _active = false;
         _pendingConfirmation = null;
+        _correctedLabel = null;
         _latestPrediction = null;
       });
     }
@@ -434,6 +515,7 @@ class _HomePageState extends ConsumerState<HomePage>
             ),
           ),
           if (_recognitionStatus != null) Text(_recognitionStatus!),
+          if (_correctedLabel case final label?) Text('Chữ bạn chọn: $label'),
           if (_pendingConfirmation case final prediction?)
             Wrap(
               spacing: 8,
@@ -443,6 +525,10 @@ class _HomePageState extends ConsumerState<HomePage>
                   child: const Text('Lưu kết quả'),
                 ),
                 OutlinedButton(
+                  onPressed: () => _correctPrediction(prediction),
+                  child: const Text('Sửa ký hiệu'),
+                ),
+                OutlinedButton(
                   onPressed: _discardConfirmation,
                   child: const Text('Thử lại'),
                 ),
@@ -450,6 +536,56 @@ class _HomePageState extends ConsumerState<HomePage>
             ),
           const SizedBox(height: 16),
         ],
+        if (!_autoSave || _phrase.isNotEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Ghép chữ',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  if (_phrase.isEmpty)
+                    const Text('Lưu một chữ đã xác nhận để bắt đầu.')
+                  else
+                    SelectableText(
+                      _phrase,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: _phrase.isEmpty || _phrase.endsWith(' ')
+                            ? null
+                            : () => setState(() => _phrase += ' '),
+                        child: const Text('Thêm khoảng trắng'),
+                      ),
+                      TextButton(
+                        onPressed: _phrase.isEmpty
+                            ? null
+                            : () => setState(
+                                () => _phrase = _phrase.substring(
+                                  0,
+                                  _phrase.length - 1,
+                                ),
+                              ),
+                        child: const Text('Xóa ký tự cuối'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _phrase.trim().isEmpty ? null : _readPhrase,
+                        icon: const Icon(Icons.volume_up_outlined),
+                        label: const Text('Đọc'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
         Card(
           color: AppAccents.tint(context, AppAccents.colors[1]),
           child: ListTile(

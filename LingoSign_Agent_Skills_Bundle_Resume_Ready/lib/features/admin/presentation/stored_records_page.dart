@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/firebase_session.dart';
 import '../../../app/local_data_providers.dart';
+import '../../sync/data/firestore_record_projection.dart';
 import '../data/admin_providers.dart';
 import '../domain/account_access.dart';
 
@@ -27,6 +28,8 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
   String? _error;
   bool _busy = false;
   String? _type;
+  bool _showPractice = true;
+  bool get _organized => !widget.local && widget.userId != null;
   List<Map<String, dynamic>> _items = [];
   DocumentSnapshot<Map<String, dynamic>>? _cursor;
 
@@ -77,18 +80,41 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
         Query<Map<String, dynamic>> query = session.firestore
             .collection('users')
             .doc(uid)
-            .collection('syncEvents')
-            .orderBy('committedAt', descending: true)
+            .collection(
+              !_organized
+                  ? 'syncEvents'
+                  : _showPractice
+                  ? FirestoreRecordProjection.practiceCollection
+                  : FirestoreRecordProjection.historyCollection,
+            )
+            .orderBy(
+              !_organized
+                  ? 'committedAt'
+                  : _showPractice
+                  ? 'startedAt'
+                  : 'confirmedAt',
+              descending: true,
+            )
             .limit(30);
         if (more && _cursor != null) query = query.startAfterDocument(_cursor!);
         final page = await query.get(const GetOptions(source: Source.server));
         _cursor = page.size == 30 ? page.docs.last : null;
         for (final doc in page.docs) {
           final data = doc.data();
-          final date = data['occurredAt'] ?? data['committedAt'];
+          final date =
+              data['startedAt'] ??
+              data['confirmedAt'] ??
+              data['occurredAt'] ??
+              data['committedAt'];
           items.add({
             ...data,
             'id': doc.id,
+            if (_organized)
+              'summary': _showPractice
+                  ? 'Bài luyện · ${data['answeredCount']}/${data['questionCount']} câu · ${data['correctCount']} đúng'
+                  : (data['deletedAt'] == null
+                        ? 'Ký hiệu ${data['label']}'
+                        : 'Đã xóa · ${data['label']}'),
             'at': date is Timestamp ? date.toDate().toLocal() : date,
           });
         }
@@ -103,6 +129,20 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Widget _practiceAnswer(int index, Object? target, List<dynamic> answers) {
+    final rawAnswer = index < answers.length ? answers[index] : null;
+    final answer = rawAnswer is Map ? rawAnswer : null;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text('Câu ${index + 1} · $target'),
+      subtitle: Text(
+        answer == null
+            ? 'Chưa trả lời'
+            : '${answer['recognized'] ?? '—'} · ${answer['result']}',
+      ),
+    );
   }
 
   Future<void> _edit(Map<String, dynamic> item) async {
@@ -250,7 +290,29 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
                       ),
                     ),
                   ),
-                if (!widget.local)
+                if (_organized)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final practice in [true, false])
+                        ChoiceChip(
+                          label: Text(practice ? 'Bài luyện' : 'Nhận diện'),
+                          selected: _showPractice == practice,
+                          onSelected: _busy
+                              ? null
+                              : (_) {
+                                  if (_showPractice == practice) return;
+                                  setState(() {
+                                    _showPractice = practice;
+                                    _cursor = null;
+                                    _items = [];
+                                  });
+                                  _load();
+                                },
+                        ),
+                    ],
+                  ),
+                if (!widget.local && !_organized)
                   Wrap(
                     spacing: 8,
                     children: [
@@ -299,7 +361,21 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
                         builder: (context) => AlertDialog(
                           title: const Text('Chi tiết'),
                           scrollable: true,
-                          content: SelectableText(item.toString()),
+                          content: _organized && _showPractice
+                              ? Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final (index, target)
+                                        in (item['targets'] as List).indexed)
+                                      _practiceAnswer(
+                                        index,
+                                        target,
+                                        item['answers'] as List,
+                                      ),
+                                  ],
+                                )
+                              : SelectableText(item.toString()),
                         ),
                       ),
                       trailing: widget.userId != null

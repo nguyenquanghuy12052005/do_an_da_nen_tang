@@ -127,6 +127,8 @@ class LocalRecognitionHistoryRepository
               HistoryReviewsCompanion.insert(
                 id: record.id,
                 confidence: Value(record.confidence),
+                incorrect: Value(record.incorrect),
+                note: Value(record.note),
               ),
             );
         await enqueueHistory(database, {
