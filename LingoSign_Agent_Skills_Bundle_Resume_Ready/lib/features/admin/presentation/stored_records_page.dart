@@ -8,8 +8,15 @@ import '../data/admin_providers.dart';
 import '../domain/account_access.dart';
 
 class StoredRecordsPage extends ConsumerStatefulWidget {
-  const StoredRecordsPage({super.key, required this.local});
+  const StoredRecordsPage({
+    super.key,
+    required this.local,
+    this.userId,
+    this.userLabel,
+  });
   final bool local;
+  final String? userId;
+  final String? userLabel;
   @override
   ConsumerState<StoredRecordsPage> createState() => _StoredRecordsPageState();
 }
@@ -19,15 +26,21 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
   String? _selectedUid;
   String? _error;
   bool _busy = false;
+  String? _type;
   List<Map<String, dynamic>> _items = [];
   DocumentSnapshot<Map<String, dynamic>>? _cursor;
 
   @override
   void initState() {
     super.initState();
-    _selectedUid = ref.read(firebaseSessionProvider)?.user?.uid;
+    _selectedUid =
+        widget.userId ?? ref.read(firebaseSessionProvider)?.user?.uid;
     _uid.text = _selectedUid ?? '';
-    _load();
+    final access = ref.read(accountAccessProvider).value;
+    if (access?.isStaff == true &&
+        (widget.local || access?.role == AccountRole.admin)) {
+      _load();
+    }
   }
 
   @override
@@ -55,26 +68,28 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
           });
         }
       } else {
-        final session = ref.read(firebaseSessionProvider)!;
+        final session = ref.read(firebaseSessionProvider);
+        if (session == null) throw const FormatException();
         final uid = _selectedUid;
         if (uid == null || uid.isEmpty || uid.contains('/')) {
-          throw StateError('UID');
+          throw const FormatException('UID');
         }
         Query<Map<String, dynamic>> query = session.firestore
             .collection('users')
             .doc(uid)
             .collection('syncEvents')
-            .orderBy(FieldPath.documentId)
+            .orderBy('committedAt', descending: true)
             .limit(30);
         if (more && _cursor != null) query = query.startAfterDocument(_cursor!);
         final page = await query.get(const GetOptions(source: Source.server));
         _cursor = page.size == 30 ? page.docs.last : null;
         for (final doc in page.docs) {
+          final data = doc.data();
+          final date = data['occurredAt'] ?? data['committedAt'];
           items.add({
-            ...doc.data(),
+            ...data,
             'id': doc.id,
-            'at': (doc.data()['occurredAt'] ?? doc.data()['committedAt'])
-                .toString(),
+            'at': date is Timestamp ? date.toDate().toLocal() : date,
           });
         }
       }
@@ -183,16 +198,39 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
     final allowed =
         access?.isStaff == true &&
         (widget.local || access?.role == AccountRole.admin);
+    final visibleItems = _items.where((item) {
+      final id = item['id'] as String;
+      final type =
+          item['type'] ??
+          (id.startsWith('learning:')
+              ? 'Bài luyện'
+              : id.contains('delete:')
+              ? 'Xóa lịch sử'
+              : 'Nhận diện');
+      return _type == null || _type == type;
+    }).toList();
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.local ? 'Lịch sử SQLite' : 'Lịch sử Firebase'),
+        title: Text(widget.local ? 'Lịch sử SQLite' : 'Hoạt động đồng bộ'),
       ),
       body: !allowed
           ? const Center(child: Text('Không đủ quyền.'))
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                if (!widget.local)
+                if (widget.userId != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      widget.userLabel?.isNotEmpty == true
+                          ? widget.userLabel!
+                          : widget.userId!,
+                    ),
+                    subtitle: const Text(
+                      'Sự kiện mới nhất theo thời điểm đồng bộ',
+                    ),
+                  ),
+                if (!widget.local && widget.userId == null)
                   TextField(
                     controller: _uid,
                     decoration: InputDecoration(
@@ -202,23 +240,60 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
                         onPressed: _busy
                             ? null
                             : () {
-                                _selectedUid = _uid.text.trim();
-                                _cursor = null;
+                                setState(() {
+                                  _selectedUid = _uid.text.trim();
+                                  _cursor = null;
+                                  _items = [];
+                                });
                                 _load();
                               },
                       ),
                     ),
                   ),
+                if (!widget.local)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final type in [
+                        null,
+                        'Nhận diện',
+                        'Bài luyện',
+                        'Xóa lịch sử',
+                      ])
+                        ChoiceChip(
+                          label: Text(type ?? 'Tất cả'),
+                          selected: _type == type,
+                          onSelected: (_) => setState(() => _type = type),
+                        ),
+                    ],
+                  ),
                 if (_busy) const LinearProgressIndicator(),
                 if (_error != null) Text(_error!),
-                if (!_busy && _items.isEmpty) const Text('Chưa có bản ghi.'),
-                for (final item in _items)
+                if (!_busy && _error == null && _items.isEmpty)
+                  Text(
+                    widget.local
+                        ? 'Chưa có bản ghi trên thiết bị.'
+                        : 'Tài khoản này chưa có hoạt động được đồng bộ.',
+                  ),
+                if (!_busy &&
+                    _error == null &&
+                    _items.isNotEmpty &&
+                    visibleItems.isEmpty)
+                  const Text(
+                    'Không có sự kiện loại này trong các trang đã tải.',
+                  ),
+                for (final item in visibleItems)
                   Card(
                     child: ListTile(
                       title: Text(
                         item['summary'] as String? ?? item['id'] as String,
                       ),
-                      subtitle: Text('${item['at']}'),
+                      subtitle: Text(
+                        item['at'] is DateTime
+                            ? '${MaterialLocalizations.of(context).formatShortDate(item['at'] as DateTime)} · '
+                                  '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(item['at'] as DateTime))}'
+                            : '${item['at'] ?? ''}',
+                      ),
                       onTap: () => showDialog<void>(
                         context: context,
                         builder: (context) => AlertDialog(
@@ -227,19 +302,21 @@ class _StoredRecordsPageState extends ConsumerState<StoredRecordsPage> {
                           content: SelectableText(item.toString()),
                         ),
                       ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit_outlined),
-                            onPressed: _busy ? null : () => _edit(item),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: _busy ? null : () => _delete(item),
-                          ),
-                        ],
-                      ),
+                      trailing: widget.userId != null
+                          ? null
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(Icons.edit_outlined),
+                                  onPressed: _busy ? null : () => _edit(item),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: _busy ? null : () => _delete(item),
+                                ),
+                              ],
+                            ),
                     ),
                   ),
                 if (!widget.local && _cursor != null)

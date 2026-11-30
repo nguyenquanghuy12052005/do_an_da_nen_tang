@@ -19,6 +19,10 @@ class LearningProgress {
           skipped++;
           continue;
         }
+        final last = _lastPracticed[answer.target];
+        if (last == null || answer.at.isAfter(last)) {
+          _lastPracticed[answer.target] = answer.at;
+        }
         graded++;
         final day = days.putIfAbsent(date, DayProgress.new);
         day.graded++;
@@ -41,5 +45,21 @@ class LearningProgress {
   final activeDays = <DateTime>{};
   final days = <DateTime, DayProgress>{};
   final mistakes = <String, int>{};
+  final _lastPracticed = <String, DateTime>{};
+
+  List<String> reviewTargets(Set<String> supported) {
+    final oldest = DateTime.fromMillisecondsSinceEpoch(0);
+    final labels = supported.toList()
+      ..sort((a, b) {
+        final byMistakes = (mistakes[b] ?? 0).compareTo(mistakes[a] ?? 0);
+        if (byMistakes != 0) return byMistakes;
+        final byAge = (_lastPracticed[a] ?? oldest).compareTo(
+          _lastPracticed[b] ?? oldest,
+        );
+        return byAge == 0 ? a.compareTo(b) : byAge;
+      });
+    return labels.take(5).toList();
+  }
+
   double get rate => graded == 0 ? 0 : correct / graded;
 }

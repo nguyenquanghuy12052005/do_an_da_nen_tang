@@ -139,6 +139,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Tổng quan'), 120);
       expect(find.text('Tổng quan'), findsOneWidget);
       expect(tester.takeException(), isNull);
 

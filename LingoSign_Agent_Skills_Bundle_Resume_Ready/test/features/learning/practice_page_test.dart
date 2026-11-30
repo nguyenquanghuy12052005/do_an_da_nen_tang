@@ -45,6 +45,36 @@ class LearningFake implements LearningRepository {
 }
 
 void main() {
+  testWidgets(
+    'daily review starts distinct supported signs and shows the sample',
+    (tester) async {
+      final camera = PracticeCamera();
+      final repository = LearningFake();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            supportedPracticeLabelsProvider.overrideWith(
+              (ref) async => {'B', 'A'},
+            ),
+            learningSessionsProvider.overrideWith((ref) => Stream.value([])),
+            cameraGatewayProvider.overrideWithValue(camera),
+            learningRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: PracticePage(dailyReview: true)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bắt đầu ôn 2 ký hiệu'));
+      await tester.pumpAndSettle();
+      expect(repository.saved?.targets, ['A', 'B']);
+      expect(find.bySemanticsLabel('Ký hiệu mẫu A'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await camera.events.close();
+    },
+  );
+
   testWidgets('mascot shows feedback with motion disabled', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

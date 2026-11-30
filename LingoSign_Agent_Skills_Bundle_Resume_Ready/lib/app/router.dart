@@ -19,16 +19,64 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   final locked = ref.watch(
     accountAccessProvider.select((access) => access.value?.locked ?? false),
   );
-  final canLearn = ref.watch(firebaseSessionProvider)?.user != null && !locked;
+  final session = ref.watch(firebaseSessionProvider);
+  final blocked = session?.user != null && locked;
+  final canLearn = session?.user != null && !blocked;
   final router = GoRouter(
     initialLocation: '/',
     redirect: (context, state) {
       final path = state.uri.path;
+      if (blocked) {
+        return path == '/account-blocked' ? null : '/account-blocked';
+      }
+      if (path == '/account-blocked') return '/settings';
       return !canLearn && (path == '/learning' || path == '/practice')
           ? '/settings'
           : null;
     },
     routes: [
+      GoRoute(
+        path: '/account-blocked',
+        builder: (context, state) => Scaffold(
+          appBar: AppBar(title: const Text('Tài khoản bị khóa')),
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.lock_outline, size: 48),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Tài khoản của bạn đang bị chặn truy cập. '
+                    'Hãy liên hệ quản trị viên để được mở lại.',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton(
+                    onPressed: () async {
+                      try {
+                        await session?.auth.signOut();
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Không đăng xuất được. Hãy thử lại.',
+                              ),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    child: const Text('Đăng xuất'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
       GoRoute(path: '/admin', builder: (context, state) => const AdminPage()),
       GoRoute(
         path: '/practice',
@@ -38,6 +86,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             child: PracticePage(
               target: state.uri.queryParameters['target'],
               lessonId: state.uri.queryParameters['lesson'],
+              dailyReview: state.uri.queryParameters['review'] == 'daily',
             ),
           ),
         ),

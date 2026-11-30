@@ -22,6 +22,8 @@ class _SignDetailPageState extends State<SignDetailPage>
     with WidgetsBindingObserver {
   VideoPlayerController? _video;
   String? _videoError;
+  bool _slow = false;
+  bool _loop = false;
   @override
   void initState() {
     super.initState();
@@ -67,6 +69,11 @@ class _SignDetailPageState extends State<SignDetailPage>
             spacing: 8,
             children: [
               Chip(label: Text(entry.category)),
+              Chip(
+                label: Text(
+                  widget.canPractice ? 'Luyện bằng camera' : 'Chỉ xem mẫu',
+                ),
+              ),
               if (entry.signSystem.isNotEmpty)
                 Chip(label: Text(entry.signSystem)),
             ],
@@ -122,6 +129,22 @@ class _SignDetailPageState extends State<SignDetailPage>
                         await video.play();
                       }
                       if (mounted) setState(() {});
+                    },
+                  ),
+                  FilterChip(
+                    label: const Text('Phát chậm 0,5×'),
+                    selected: _slow,
+                    onSelected: (value) async {
+                      await video.setPlaybackSpeed(value ? 0.5 : 1);
+                      if (mounted) setState(() => _slow = value);
+                    },
+                  ),
+                  FilterChip(
+                    label: const Text('Lặp video'),
+                    selected: _loop,
+                    onSelected: (value) async {
+                      await video.setLooping(value);
+                      if (mounted) setState(() => _loop = value);
                     },
                   ),
                   TextButton(

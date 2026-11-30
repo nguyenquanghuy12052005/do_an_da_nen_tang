@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lingosign_ai/app/firebase_session.dart';
+import 'package:lingosign_ai/app/router.dart';
 import 'package:lingosign_ai/features/admin/data/admin_providers.dart';
 import 'package:lingosign_ai/features/admin/data/firebase_admin_gateway.dart';
 import 'package:lingosign_ai/features/admin/domain/account_access.dart';
@@ -115,6 +116,51 @@ class ManyUsersGateway extends ManagementGateway {
 }
 
 void main() {
+  testWidgets('a blocked signed-in account cannot open application routes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          firebaseSessionProvider.overrideWithValue(
+            FirebaseSession(TestAuth(), TestStore(), TestUser()),
+          ),
+          accountAccessProvider.overrideWith(
+            (ref) => Stream.value(const AccountAccess(locked: true)),
+          ),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            final router = ref.watch(appRouterProvider);
+            return MaterialApp.router(routerConfig: router);
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Tài khoản bị khóa'), findsOneWidget);
+    final context = tester.element(find.text('Đăng xuất'));
+    ProviderScope.containerOf(context)
+        .read(appRouterProvider)
+        .go('/dictionary');
+    await tester.pumpAndSettle();
+    expect(find.text('Đăng xuất'), findsOneWidget);
+    expect(find.text('Khám phá ký hiệu'), findsNothing);
+  });
+
+  testWidgets('activity opens for the selected user without asking for UID', (
+    tester,
+  ) async {
+    await openManagement(tester, ManagementGateway());
+    await tester.tap(find.text('Xem').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hoạt động'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hoạt động đồng bộ'), findsOneWidget);
+    expect(find.text('learner@example.com'), findsOneWidget);
+    expect(find.text('UID người dùng'), findsNothing);
+  });
+
   testWidgets(
     'all users including hidden accounts are loaded beyond the former 30 row limit',
     (tester) async {
@@ -146,7 +192,7 @@ void main() {
       final gateway = ManagementGateway();
       await openManagement(tester, gateway);
       expect(find.text('Người dùng'), findsWidgets);
-      expect(find.text('Bài học'), findsOneWidget);
+      expect(find.text('Nội dung'), findsOneWidget);
       expect(find.textContaining('Online'), findsOneWidget);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Đang hiển thị'));
       await tester.pumpAndSettle();
@@ -155,35 +201,35 @@ void main() {
       expect(find.textContaining('UID: learner'), findsOneWidget);
       await tester.tap(find.text('Đóng'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Ẩn').first);
+      await tester.ensureVisible(find.text('Cấm').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Ẩn').first);
+      await tester.tap(find.text('Cấm').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Ẩn người dùng'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Cấm tài khoản'));
       await tester.pumpAndSettle();
       expect(gateway.hidden, isTrue);
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
       expect(find.text('learner@example.com'), findsNothing);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Đã ẩn'));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Đã cấm'));
       await tester.pumpAndSettle();
       expect(find.text('learner@example.com'), findsOneWidget);
-      await tester.ensureVisible(find.text('Hiện lại'));
+      await tester.ensureVisible(find.text('Bỏ cấm'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Hiện lại'));
+      await tester.tap(find.text('Bỏ cấm'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Hiện người dùng'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Bỏ cấm tài khoản'));
       await tester.pumpAndSettle();
       expect(gateway.hidden, isFalse);
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'Đang hiển thị'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Xóa').first);
+      await tester.ensureVisible(find.text('Đánh dấu xóa').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Xóa').first);
+      await tester.tap(find.text('Đánh dấu xóa').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Xóa người dùng'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Đánh dấu xóa hồ sơ'));
       await tester.pumpAndSettle();
       expect(gateway.deleted, isTrue);
       expect(find.text('learner@example.com'), findsNothing);
@@ -195,7 +241,7 @@ void main() {
   ) async {
     final gateway = ManagementGateway();
     await openManagement(tester, gateway);
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Bài học'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Nội dung'));
     await tester.pumpAndSettle();
     expect(find.text('Thêm bài học'), findsOneWidget);
     expect(find.text('Sửa'), findsOneWidget);

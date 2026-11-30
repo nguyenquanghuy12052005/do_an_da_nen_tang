@@ -5,12 +5,28 @@ import '../../../app/firebase_session.dart';
 import '../domain/account_access.dart';
 import 'firebase_admin_gateway.dart';
 
+final _profileBanProvider = StreamProvider.autoDispose<bool>((ref) {
+  final session = ref.watch(firebaseSessionProvider);
+  final user = session?.user;
+  if (session == null || user == null) return Stream.value(false);
+  return session.firestore
+      .collection('users')
+      .doc(user.uid)
+      .snapshots()
+      .map(
+        (snapshot) =>
+            snapshot.data()?['hidden'] == true ||
+            snapshot.data()?['deleted'] == true,
+      );
+});
+
 final accountAccessProvider = StreamProvider.autoDispose<AccountAccess>((ref) {
   final session = ref.watch(firebaseSessionProvider);
   final user = session?.user;
   if (session == null || user == null) {
     return Stream.value(const AccountAccess());
   }
+  final banned = ref.watch(_profileBanProvider).value ?? false;
   Future<void>(() async {
     try {
       final profile = session.firestore.collection('users').doc(user.uid);
@@ -36,7 +52,7 @@ final accountAccessProvider = StreamProvider.autoDispose<AccountAccess>((ref) {
           role: snapshot.metadata.isFromCache
               ? AccountRole.learner
               : AccountRole.parse(data?['role']),
-          locked: data?['locked'] == true,
+          locked: banned || data?['locked'] == true,
         );
       });
 });

@@ -56,6 +56,11 @@ class _LearningPageState extends ConsumerState<LearningPage> {
                 icon: const Icon(Icons.school_outlined),
                 label: const Text('Bắt đầu bài luyện'),
               ),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/practice?review=daily'),
+                icon: const Icon(Icons.replay),
+                label: const Text('Ôn ký hiệu hôm nay'),
+              ),
               if (lessons.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 const PanelHeading('Bộ bài luyện tập'),

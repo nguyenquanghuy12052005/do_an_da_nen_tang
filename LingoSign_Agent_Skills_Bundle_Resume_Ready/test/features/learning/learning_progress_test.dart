@@ -22,6 +22,14 @@ void main() {
     expect(stats.rate, .5);
     expect(stats.skipped, 1);
     expect(stats.mistakes['B'], 1);
+    expect(stats.reviewTargets({'A', 'B', 'C', 'D', 'E', 'F'}), [
+      'B',
+      'C',
+      'D',
+      'E',
+      'F',
+    ]);
+    expect(stats.reviewTargets({'A', 'D'}), ['D', 'A']);
     expect(stats.days[first.copyWith(hour: 0)]!.graded, 2);
     expect(LearningProgress([]).rate, 0);
   });

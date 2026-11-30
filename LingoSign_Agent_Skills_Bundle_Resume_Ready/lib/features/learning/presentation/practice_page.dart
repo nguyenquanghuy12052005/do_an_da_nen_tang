@@ -7,15 +7,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/camera_gateway.dart';
 import '../../../app/local_data_providers.dart';
 import '../../../app/design_components.dart';
+import '../../dictionary/presentation/sign_image_zoom.dart';
 import '../../recognition/domain/entities/recognition_prediction.dart';
 import '../../recognition/domain/usecases/select_window_prediction.dart';
 import '../domain/practice_session.dart';
 import 'practice_mascot.dart';
 
 class PracticePage extends ConsumerStatefulWidget {
-  const PracticePage({super.key, this.target, this.lessonId});
+  const PracticePage({
+    super.key,
+    this.target,
+    this.lessonId,
+    this.dailyReview = false,
+  });
   final String? target;
   final String? lessonId;
+  final bool dailyReview;
   @override
   ConsumerState<PracticePage> createState() => _PracticePageState();
 }
@@ -225,6 +232,10 @@ class _PracticePageState extends ConsumerState<PracticePage>
     final lesson = lessons?.value
         ?.where((item) => item['id'] == widget.lessonId)
         .firstOrNull;
+    final reviewProgress = widget.dailyReview && session == null
+        ? ref.watch(learningProgressProvider)
+        : null;
+    final reviewTargets = reviewProgress?.value?.reviewTargets(labels.toSet());
     final lessonTargets = (lesson?['targets'] as List?)?.cast<String>();
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -235,7 +246,29 @@ class _PracticePageState extends ConsumerState<PracticePage>
           icon: Icons.flag_outlined,
           subtitle: 'Thực hiện ký hiệu trên màn hình.',
         ),
-        if (session == null && widget.lessonId != null) ...[
+        if (session == null && widget.dailyReview) ...[
+          const PanelHeading('Ôn ký hiệu hôm nay'),
+          const Text(
+            'Ưu tiên ký hiệu hay sai, sau đó đến ký hiệu chưa luyện hoặc đã lâu chưa ôn.',
+          ),
+          if (reviewProgress?.hasError == true ||
+              ref.watch(supportedPracticeLabelsProvider).hasError)
+            const Text('Không tải được danh sách ôn tập.')
+          else if (reviewTargets == null ||
+              ref.watch(supportedPracticeLabelsProvider).isLoading)
+            const LinearProgressIndicator()
+          else if (reviewTargets.isEmpty)
+            const Text('Chưa có ký hiệu hỗ trợ luyện tập.')
+          else ...[
+            Text(reviewTargets.join(' · ')),
+            FilledButton(
+              onPressed: _busy
+                  ? null
+                  : () => _start(reviewTargets.length, review: reviewTargets),
+              child: Text('Bắt đầu ôn ${reviewTargets.length} ký hiệu'),
+            ),
+          ],
+        ] else if (session == null && widget.lessonId != null) ...[
           if (lessons?.isLoading == true)
             const LinearProgressIndicator()
           else if (lessonTargets == null)
@@ -320,6 +353,19 @@ class _PracticePageState extends ConsumerState<PracticePage>
                       _feedback ? session.answers.last.target : session.target!,
                       style: Theme.of(context).textTheme.displayLarge,
                     ),
+                    if (!_feedback)
+                      SignImageZoom(
+                        asset: 'assets/dictionary/signs/${session.target!}.png',
+                        label: session.target!,
+                        child: Image.asset(
+                          'assets/dictionary/signs/${session.target!}.png',
+                          height: 84,
+                          fit: BoxFit.contain,
+                          semanticLabel: 'Ký hiệu mẫu ${session.target!}',
+                          errorBuilder: (_, _, _) =>
+                              const Text('Chưa có ảnh mẫu.'),
+                        ),
+                      ),
                   ],
                 ),
               ),

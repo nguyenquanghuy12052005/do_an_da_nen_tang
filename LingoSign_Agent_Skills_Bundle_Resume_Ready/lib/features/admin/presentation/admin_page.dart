@@ -22,6 +22,8 @@ const _sections = [
   ('audit', 'Nhật ký', Icons.receipt_long_outlined),
 ];
 
+const _contentSections = {'signs', 'categories', 'lessons'};
+
 String _message(Object error) => error is AdminFailure
     ? error.message
     : 'Không tải được dữ liệu quản trị. Hãy thử lại.';
@@ -46,7 +48,7 @@ class _AdminPageState extends ConsumerState<AdminPage> {
         .where(
           (section) =>
               (isAdmin || !['users', 'audit'].contains(section.$1)) &&
-              (!_local || section.$1 != 'users'),
+              (!_local || !['users', 'audit'].contains(section.$1)),
         )
         .toList();
     final selected = sections.any((section) => section.$1 == _section)
@@ -72,55 +74,87 @@ class _AdminPageState extends ConsumerState<AdminPage> {
               )
             : Column(
                 children: [
-                  SwitchListTile(
-                    title: const Text('Dữ liệu SQLite trên thiết bị'),
-                    subtitle: Text(
-                      _local
-                          ? 'Chỉnh sửa nội dung cục bộ'
-                          : 'Đang quản lý Firebase',
+                  ListTile(
+                    leading: Icon(
+                      _local ? Icons.phone_android : Icons.cloud_outlined,
                     ),
-                    value: _local,
-                    onChanged: (value) => setState(() {
-                      _local = value;
-                      _section = 'overview';
-                    }),
+                    title: Text(
+                      _local ? 'Dữ liệu trên thiết bị' : 'Dữ liệu Firebase',
+                    ),
+                    trailing: PopupMenuButton<bool>(
+                      tooltip: 'Chọn nguồn dữ liệu',
+                      initialValue: _local,
+                      onSelected: (value) => setState(() {
+                        _local = value;
+                        _section = 'overview';
+                      }),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: false, child: Text('Firebase')),
+                        PopupMenuItem(
+                          value: true,
+                          child: Text('Trên thiết bị'),
+                        ),
+                      ],
+                    ),
                   ),
-                  TextButton.icon(
-                    icon: const Icon(Icons.storage),
-                    label: Text(
-                      _local
-                          ? 'Xem lịch sử SQLite'
-                          : 'Xem lịch sử đồng bộ Firebase',
-                    ),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => StoredRecordsPage(local: _local),
+                  if (_local || isAdmin)
+                    TextButton.icon(
+                      icon: const Icon(Icons.storage),
+                      label: Text(
+                        _local
+                            ? 'Xem lịch sử SQLite'
+                            : 'Tra hoạt động theo UID',
+                      ),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => StoredRecordsPage(local: _local),
+                        ),
                       ),
                     ),
-                  ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                     child: Wrap(
                       spacing: 8,
                       runSpacing: 4,
                       children: [
                         for (final (id, label, icon) in [
                           ...sections.where(
-                            (item) => ['users', 'lessons'].contains(item.$1),
+                            (item) =>
+                                item.$1 == 'overview' || item.$1 == 'users',
                           ),
-                          ...sections.where(
-                            (item) => !['users', 'lessons'].contains(item.$1),
-                          ),
+                          ('content', 'Nội dung', Icons.folder_outlined),
+                          ...sections.where((item) => item.$1 == 'audit'),
                         ])
                           ChoiceChip(
                             avatar: Icon(icon, size: 18),
                             label: Text(label),
-                            selected: selected == id,
-                            onSelected: (_) => setState(() => _section = id),
+                            selected: id == 'content'
+                                ? _contentSections.contains(selected)
+                                : selected == id,
+                            onSelected: (_) => setState(
+                              () => _section = id == 'content' ? 'lessons' : id,
+                            ),
                           ),
                       ],
                     ),
                   ),
+                  if (_contentSections.contains(selected))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final (id, label, _) in sections.where(
+                            (item) => _contentSections.contains(item.$1),
+                          ))
+                            ChoiceChip(
+                              label: Text(label),
+                              selected: selected == id,
+                              onSelected: (_) => setState(() => _section = id),
+                            ),
+                        ],
+                      ),
+                    ),
                   Expanded(
                     child: _AdminSection(
                       key: ValueKey((
@@ -179,20 +213,20 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
   }) async {
     final hidden = item['hidden'] == true;
     final label = delete
-        ? 'Xóa người dùng'
+        ? 'Đánh dấu xóa hồ sơ'
         : hidden
-        ? 'Hiện người dùng'
-        : 'Ẩn người dùng';
+        ? 'Bỏ cấm tài khoản'
+        : 'Cấm tài khoản';
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(label),
         content: Text(
           delete
-              ? 'Xóa hồ sơ quản lý và chặn quyền học tập, đồng bộ của người dùng này. Lịch sử được giữ lại. Tài khoản đăng nhập vẫn có trong Firebase Authentication.'
+              ? 'Chặn truy cập và đưa hồ sơ ra khỏi danh sách. Để xóa thông tin đăng nhập vĩnh viễn, dùng UID của tài khoản trong Firebase Authentication.'
               : hidden
-              ? 'Đưa người dùng trở lại danh sách đang hiển thị.'
-              : 'Đưa người dùng vào danh sách đã ẩn. Bạn có thể hiện lại sau.',
+              ? 'Bỏ lệnh cấm. Nếu tài khoản có khóa quyền riêng, khóa đó vẫn áp dụng.'
+              : 'Chặn tài khoản truy cập app và đồng bộ. Bạn có thể bỏ cấm sau.',
         ),
         actions: [
           TextButton(
@@ -214,7 +248,7 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
   }
 
   Future<void> _details(AdminItem item) async {
-    await showDialog<void>(
+    final showActivity = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(
@@ -225,15 +259,30 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
         scrollable: true,
         content: SelectableText(
           widget.section == 'users'
-              ? 'UID: ${item['id']}\nEmail: ${item['email'] ?? ''}\nTên: ${item['label'] ?? ''}\nVai trò: ${AccountRole.parse(item['role']).label}\nTrạng thái: ${item['hidden'] == true ? 'Đã ẩn' : 'Đang hiển thị'}\nQuyền học tập: ${item['locked'] == true ? 'Đã khóa' : 'Đang hoạt động'}'
+              ? 'UID: ${item['id']}\nEmail: ${item['email'] ?? ''}\nTên: ${item['label'] ?? ''}\nVai trò: ${AccountRole.parse(item['role']).label}\nTrạng thái: ${item['hidden'] == true ? 'Đã cấm' : 'Đang hiển thị'}\nQuyền truy cập: ${item['locked'] == true || item['hidden'] == true ? 'Bị chặn' : 'Đang hoạt động'}'
               : 'Mã bài học: ${item['id']}\nMô tả: ${item['description'] ?? ''}\nSố câu: ${(item['targets'] as List?)?.length ?? 0}\nThứ tự ký hiệu: ${(item['targets'] as List?)?.join(', ') ?? ''}\nTrạng thái: ${item['state'] ?? 'draft'}',
         ),
         actions: [
+          if (widget.section == 'users' && widget.isAdmin)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Hoạt động'),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Đóng'),
           ),
         ],
+      ),
+    );
+    if (showActivity != true || !mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => StoredRecordsPage(
+          local: false,
+          userId: item['id'] as String,
+          userLabel: item['email']?.toString(),
+        ),
       ),
     );
   }
@@ -317,7 +366,7 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
                 final yes = await showDialog<bool>(
                   context: context,
                   builder: (context) => AlertDialog(
-                    title: const Text('Xóa người dùng?'),
+                    title: const Text('Xóa hồ sơ và khóa quyền?'),
                     content: const Text(
                       'Xóa hồ sơ quản lý và chặn quyền học tập, đồng bộ. Tài khoản xác thực và lịch sử được giữ lại.',
                     ),
@@ -598,7 +647,7 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
             children: [
               for (final (value, label) in [
                 ('visible', 'Đang hiển thị'),
-                ('hidden', 'Đã ẩn'),
+                ('hidden', 'Đã cấm'),
                 ('all', 'Tất cả'),
               ])
                 ChoiceChip(
@@ -677,10 +726,10 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
     if (widget.section == 'users') {
       final role = AccountRole.parse(item['role']);
       final locked = item['locked'] == true;
-      final online = isUserOnline(
-        _presence[item['id']] ?? const [],
-        DateTime.now(),
-      );
+      final online =
+          !locked &&
+          item['hidden'] != true &&
+          isUserOnline(_presence[item['id']] ?? const [], DateTime.now());
       final protected =
           item['id'] == widget.gateway.session.user?.uid ||
           role == AccountRole.admin;
@@ -704,7 +753,7 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
                     : item['id'] as String,
               ),
               subtitle: Text(
-                '${online ? 'Online' : 'Offline'} · ${role.label}\n${item['hidden'] == true ? 'Đã ẩn' : 'Đang hiển thị'} · ${locked ? 'Đã khóa' : 'Đang hoạt động'}',
+                '${online ? 'Online' : 'Offline'} · ${role.label}\n${item['hidden'] == true ? 'Đã cấm' : 'Đang hiển thị'} · ${locked || item['hidden'] == true ? 'Bị chặn' : 'Đang hoạt động'}',
               ),
               onTap: _busy ? null : () => _details(item),
             ),
@@ -728,13 +777,13 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
                     onPressed: _busy
                         ? null
                         : () => _confirmUserAction(item, delete: false),
-                    child: Text(item['hidden'] == true ? 'Hiện lại' : 'Ẩn'),
+                    child: Text(item['hidden'] == true ? 'Bỏ cấm' : 'Cấm'),
                   ),
                   TextButton(
                     onPressed: _busy
                         ? null
                         : () => _confirmUserAction(item, delete: true),
-                    child: const Text('Xóa'),
+                    child: const Text('Đánh dấu xóa'),
                   ),
                 ],
               ],

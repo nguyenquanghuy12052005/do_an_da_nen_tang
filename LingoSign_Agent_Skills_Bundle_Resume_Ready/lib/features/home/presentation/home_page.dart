@@ -40,6 +40,8 @@ class _HomePageState extends ConsumerState<HomePage>
   int _recordSequence = 0;
   final _savePolicy = RecognitionSavePolicy();
   bool _avoidDuplicates = false;
+  bool _autoSave = true;
+  RecognitionPrediction? _pendingConfirmation;
   bool _noHand = true;
   String? _recognitionStatus;
   final _progress = ValueNotifier<double>(0);
@@ -47,7 +49,7 @@ class _HomePageState extends ConsumerState<HomePage>
   Timer? _absenceTimer;
 
   void _collectPrediction(RecognitionPrediction prediction) {
-    if (!mounted || !_active) return;
+    if (!mounted || !_active || _pendingConfirmation != null) return;
     if (_noHand != prediction.isUnknown) {
       setState(() => _noHand = prediction.isUnknown);
     }
@@ -99,8 +101,38 @@ class _HomePageState extends ConsumerState<HomePage>
       );
       return;
     }
+    if (!_autoSave) {
+      _absenceTimer?.cancel();
+      _absenceTimer = null;
+      setState(() {
+        _pendingConfirmation = best;
+        _recognitionStatus = 'Kiểm tra ký hiệu rồi lưu hoặc thử lại.';
+      });
+      return;
+    }
+    _savePrediction(best);
+  }
+
+  void _discardConfirmation() {
+    _resetWindow();
+    setState(() {
+      _pendingConfirmation = null;
+      _latestPrediction = null;
+      _recognitionStatus = null;
+    });
+  }
+
+  void _savePrediction(RecognitionPrediction best) {
+    if (!_active ||
+        _saveInProgress ||
+        (!_autoSave && !identical(_pendingConfirmation, best))) {
+      return;
+    }
     _saveInProgress = true;
-    setState(() => _recognitionStatus = 'Đang lưu kết quả…');
+    setState(() {
+      _pendingConfirmation = null;
+      _recognitionStatus = 'Đang lưu kết quả…';
+    });
     _savePolicy.saved(best);
     final now = DateTime.now();
     final record = RecognitionRecord(
@@ -112,7 +144,7 @@ class _HomePageState extends ConsumerState<HomePage>
     );
     final repository = ref.read(historyRepositoryProvider);
     final camera = _gateway;
-    final photo = camera is HistoryPhotoCamera
+    final photo = _autoSave && camera is HistoryPhotoCamera
         ? (camera as HistoryPhotoCamera).captureHistoryPhoto()
         : null;
     unawaited(() async {
@@ -128,8 +160,13 @@ class _HomePageState extends ConsumerState<HomePage>
           );
         }
       } catch (_) {
-        if (identical(_latestPrediction, best)) _savePolicy.reset();
-        if (mounted) setState(() => _message = 'Không lưu được lịch sử.');
+        if (mounted && _active && identical(_latestPrediction, best)) {
+          _savePolicy.reset();
+          setState(() {
+            if (!_autoSave) _pendingConfirmation = best;
+            _recognitionStatus = 'Không lưu được lịch sử. Hãy thử lại.';
+          });
+        }
       } finally {
         _saveInProgress = false;
       }
@@ -189,6 +226,7 @@ class _HomePageState extends ConsumerState<HomePage>
       _opening = true;
       _message = null;
       _latestPrediction = null;
+      _pendingConfirmation = null;
       _noHand = true;
       _recognitionStatus = null;
       _savePolicy.reset();
@@ -250,6 +288,7 @@ class _HomePageState extends ConsumerState<HomePage>
     if (mounted) {
       setState(() {
         _active = false;
+        _pendingConfirmation = null;
         _latestPrediction = null;
       });
     }
@@ -375,7 +414,7 @@ class _HomePageState extends ConsumerState<HomePage>
           Semantics(
             liveRegion: true,
             child: Text(
-              _noHand
+              _noHand && _pendingConfirmation == null
                   ? 'Chưa thấy bàn tay — đưa toàn bộ bàn tay vào khung hình'
                   : _latestPrediction == null
                   ? 'Giữ tay trong khung hình'
@@ -395,6 +434,20 @@ class _HomePageState extends ConsumerState<HomePage>
             ),
           ),
           if (_recognitionStatus != null) Text(_recognitionStatus!),
+          if (_pendingConfirmation case final prediction?)
+            Wrap(
+              spacing: 8,
+              children: [
+                FilledButton(
+                  onPressed: () => _savePrediction(prediction),
+                  child: const Text('Lưu kết quả'),
+                ),
+                OutlinedButton(
+                  onPressed: _discardConfirmation,
+                  child: const Text('Thử lại'),
+                ),
+              ],
+            ),
           const SizedBox(height: 16),
         ],
         Card(
@@ -419,6 +472,16 @@ class _HomePageState extends ConsumerState<HomePage>
           ),
         ),
         const SizedBox(height: 12),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Tự lưu kết quả nhận diện'),
+          subtitle: const Text('Bỏ chọn để xác nhận trước khi lưu.'),
+          value: _autoSave,
+          onChanged: (value) {
+            if (_pendingConfirmation != null) _discardConfirmation();
+            setState(() => _autoSave = value ?? true);
+          },
+        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Tránh lưu ký hiệu trùng liên tiếp'),

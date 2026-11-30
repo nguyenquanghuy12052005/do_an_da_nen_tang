@@ -6,14 +6,21 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/accountAccess/$(request.auth.uid)).data;
     }
     function admin() {
-      return signedIn() && access().role == 'admin' && access().locked == false;
+      return active() && access().role == 'admin' && access().locked == false;
     }
     function staff() {
-      return signedIn() && access().role in ['admin', 'manager'] && access().locked == false;
+      return active() && access().role in ['admin', 'manager'] && access().locked == false;
+    }
+    function profileAllowed() {
+      let profile = /databases/$(database)/documents/users/$(request.auth.uid);
+      return !exists(profile) || (
+        get(profile).data.get('hidden', false) == false &&
+        get(profile).data.get('deleted', false) == false
+      );
     }
     function active() {
       return signedIn() && (!exists(/databases/$(database)/documents/accountAccess/$(request.auth.uid))
-        || access().locked == false);
+        || access().locked == false) && profileAllowed();
     }
     function validPolicy() {
       return request.resource.data.keys().hasOnly(['role', 'locked'])
@@ -37,7 +44,7 @@ service cloud.firestore {
         && request.resource.data.get('deleted', false) is bool;
       }
       function ownerProfile() {
-        return signedIn() && request.auth.uid == uid
+        return active() && request.auth.uid == uid
           && request.resource.data.email == request.auth.token.email;
       }
       function managedUser() {

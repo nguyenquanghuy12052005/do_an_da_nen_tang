@@ -3,7 +3,12 @@
 Mở Cài đặt → Khu vực quản trị bằng tài khoản có role admin.
 Các màn dùng Firestore SDK trực tiếp và kiểm tra quyền bằng Firestore rules.
 
-Hai mục Người dùng và Bài học hiển thị bằng nút chọn có nhãn ở đầu màn.
+Màn quản trị có các mục Tổng quan, Người dùng, Nội dung và Nhật ký.
+Mở Nội dung để quản lý bài học, ký hiệu hoặc danh mục. Menu nguồn dữ liệu
+cho biết bạn đang làm việc trên Firebase hay SQLite của thiết bị.
+Để xem dữ liệu đã đồng bộ của một tài khoản, tìm email trong Người dùng,
+chọn Xem rồi chọn Hoạt động. Sự kiện mới nhất theo thời điểm đồng bộ xuất hiện
+trước. Bộ lọc áp dụng cho các trang đã tải và có nút Tải thêm.
 Danh sách Người dùng mặc định là Tất cả và lắng nghe toàn bộ hồ sơ Firestore
 cùng phân quyền, tự cập nhật khi có thay đổi. Hồ sơ đã xóa vẫn được loại khỏi danh sách.
 Ngày 25/11/2026 đã nhập đủ 3 tài khoản Authentication hiện tại vào Firestore.
@@ -22,12 +27,20 @@ Mỗi thiết bị gửi heartbeat 45 giây; rời app hoặc đăng xuất gử
 Khi mất mạng hoặc app bị tắt đột ngột, trạng thái hết hạn sau 90 giây, giao diện
 đánh giá lại mỗi 15 giây. Nhiều thiết bị dùng chung tài khoản sẽ Online nếu còn
 ít nhất một thiết bị hoạt động. Thiết bị cần cập nhật app mới để gửi heartbeat.
-Người dùng có nút Xem, Sửa hồ sơ, Phân quyền, Ẩn/Hiện lại và Xóa.
-Lọc Đang hiển thị, Đã ẩn hoặc Tất cả để quản lý người dùng.
-Xóa người dùng giữ tài liệu đánh dấu deleted trong Firestore và khóa quyền
-học tập/đồng bộ để hồ sơ không tự tạo lại khi đăng nhập. Tài khoản Firebase
-Authentication và lịch sử vẫn được giữ. Tài khoản quản trị hiện tại và các
-quản trị viên khác được bảo vệ khỏi ẩn/xóa qua các nút này.
+Người dùng có nút Xem, Sửa hồ sơ, Phân quyền, Cấm/Bỏ cấm và Đánh dấu xóa.
+Lọc Đang hiển thị, Đã cấm hoặc Tất cả để quản lý người dùng.
+Cấm tài khoản chuyển phiên đã đăng nhập sang màn hình chặn khi nhận được
+trạng thái từ Firebase. Trường hidden đã có được dùng cho lệnh cấm, nên hồ sơ
+đã ẩn từ phiên bản cũ cũng thuộc phạm vi này. Bỏ cấm giữ nguyên khóa đã đặt
+riêng qua Phân quyền. Firestore rules chặn đồng bộ và heartbeat của tài khoản
+bị cấm. Thiết bị đang ngoại tuyến nhận trạng thái mới khi kết nối lại.
+
+Đánh dấu xóa chặn tài khoản và bỏ hồ sơ khỏi danh sách quản trị. Để xóa vĩnh
+viễn thông tin đăng nhập, chọn đúng UID trong Firebase Console →
+Authentication → Users và xóa tài khoản ở đó. Nếu cần xóa cả lịch sử đồng bộ,
+xóa riêng cây dữ liệu users/{uid} cùng các sự kiện con trong Firestore.
+Tài khoản quản trị hiện tại và quản trị viên khác được bảo vệ khỏi cấm hoặc
+đánh dấu xóa trong app.
 Bài học có nút Thêm bài học, Xem, Sửa, Xóa, kèm số câu và trạng thái.
 
 ## Cập nhật
