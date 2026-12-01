@@ -259,7 +259,7 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
         scrollable: true,
         content: SelectableText(
           widget.section == 'users'
-              ? 'UID: ${item['id']}\nEmail: ${item['email'] ?? ''}\nTên: ${item['label'] ?? ''}\nVai trò: ${AccountRole.parse(item['role']).label}\nTrạng thái: ${item['hidden'] == true ? 'Đã cấm' : 'Đang hiển thị'}\nQuyền truy cập: ${item['locked'] == true || item['hidden'] == true ? 'Bị chặn' : 'Đang hoạt động'}'
+              ? 'UID: ${item['id']}\nEmail: ${item['email'] ?? ''}\nTên: ${item['label'] ?? ''}\nVai trò: ${AccountRole.parse(item['role']).label}\nTrạng thái: ${item['hidden'] == true ? 'Đã cấm' : 'Đang hiển thị'}\nQuyền truy cập: ${item['locked'] == true || item['hidden'] == true ? 'Bị chặn' : 'Được phép truy cập'}'
               : 'Mã bài học: ${item['id']}\nMô tả: ${item['description'] ?? ''}\nSố câu: ${(item['targets'] as List?)?.length ?? 0}\nThứ tự ký hiệu: ${(item['targets'] as List?)?.join(', ') ?? ''}\nTrạng thái: ${item['state'] ?? 'draft'}',
         ),
         actions: [
@@ -315,41 +315,51 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
   }
 
   Future<void> _profile([AdminItem? item]) async {
-    final fields = {
-      for (final key in ['id', 'email', 'label'])
-        key: TextEditingController(text: item?[key] as String?),
-    };
     final form = GlobalKey<FormState>();
-    final action = await showDialog<String>(
+    final values = <String, Object?>{if (item != null) 'id': item['id']};
+    final creating = item == null;
+    final saved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(
-          item == null ? 'Thêm người dùng theo UID' : 'Sửa người dùng',
-        ),
+        title: Text(creating ? 'Thêm người dùng theo UID' : 'Sửa tên hiển thị'),
         scrollable: true,
         content: Form(
           key: form,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'UID lấy từ Firebase Authentication. Hồ sơ quản lý dữ liệu của người dùng.',
-              ),
-              for (final key in fields.keys)
-                TextFormField(
-                  controller: fields[key],
-                  readOnly: key == 'id' && item != null,
-                  decoration: InputDecoration(
-                    labelText: {
-                      'id': 'UID',
-                      'email': 'Email',
-                      'label': 'Tên hiển thị',
-                    }[key],
+              if (creating) ...[
+                const Text('Lấy UID và email từ Firebase Authentication.'),
+                for (final (key, label) in [('id', 'UID'), ('email', 'Email')])
+                  TextFormField(
+                    decoration: InputDecoration(labelText: label),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Hãy nhập $label'
+                        : null,
+                    onSaved: (value) => values[key] = value!.trim(),
                   ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Hãy nhập giá trị'
-                      : null,
+              ] else ...[
+                const Text('UID'),
+                SelectableText(item['id'] as String),
+                const SizedBox(height: 8),
+                const Text('Email'),
+                SelectableText(
+                  (item['email'] as String?)?.trim().isNotEmpty == true
+                      ? item['email'] as String
+                      : 'Chưa có email',
                 ),
+              ],
+              const SizedBox(height: 8),
+              TextFormField(
+                initialValue: item?['label'] as String?,
+                decoration: const InputDecoration(labelText: 'Tên hiển thị'),
+                maxLength: 100,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Hãy nhập tên hiển thị'
+                    : null,
+                onSaved: (value) => values['label'] = value!.trim(),
+              ),
             ],
           ),
         ),
@@ -358,54 +368,19 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Hủy'),
           ),
-          if (item != null &&
-              item['role'] != 'admin' &&
-              item['id'] != widget.gateway.session.user?.uid)
-            TextButton(
-              onPressed: () async {
-                final yes = await showDialog<bool>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Xóa hồ sơ và khóa quyền?'),
-                    content: const Text(
-                      'Xóa hồ sơ quản lý và chặn quyền học tập, đồng bộ. Tài khoản xác thực và lịch sử được giữ lại.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('Hủy'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('Xóa hồ sơ'),
-                      ),
-                    ],
-                  ),
-                );
-                if (yes == true && context.mounted) {
-                  Navigator.pop(context, 'profileDelete');
-                }
-              },
-              child: const Text('Xóa hồ sơ'),
-            ),
           FilledButton(
             onPressed: () {
-              if (form.currentState!.validate()) {
-                Navigator.pop(context, 'profileSave');
-              }
+              final state = form.currentState!;
+              if (!state.validate()) return;
+              state.save();
+              Navigator.pop(context, true);
             },
             child: const Text('Lưu'),
           ),
         ],
       ),
     );
-    final values = {
-      for (final entry in fields.entries) entry.key: entry.value.text.trim(),
-    };
-    for (final field in fields.values) {
-      field.dispose();
-    }
-    if (mounted && action != null) await _mutate(action, values);
+    if (mounted && saved == true) await _mutate('profileSave', values);
   }
 
   @override
@@ -560,7 +535,7 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
                   if (action == 'profileVisibility') 'hidden': data['hidden'],
                   if (action == 'profileDelete') 'deleted': true,
                   if (action == 'profileSave') ...{
-                    'email': data['email'],
+                    if (data.containsKey('email')) 'email': data['email'],
                     'label': data['label'],
                   },
                   if (action == 'account') ...{
@@ -730,6 +705,9 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
           !locked &&
           item['hidden'] != true &&
           isUserOnline(_presence[item['id']] ?? const [], DateTime.now());
+      final name = item['label'] as String? ?? '';
+      final email = item['email'] as String? ?? '';
+      final banned = item['hidden'] == true;
       final protected =
           item['id'] == widget.gateway.session.user?.uid ||
           role == AccountRole.admin;
@@ -748,12 +726,23 @@ class _AdminSectionState extends ConsumerState<_AdminSection> {
               ),
               contentPadding: EdgeInsets.zero,
               title: Text(
-                item['email']?.toString().isNotEmpty == true
-                    ? item['email'] as String
-                    : item['id'] as String,
+                name.isNotEmpty
+                    ? name
+                    : (email.isNotEmpty ? email : item['id'] as String),
               ),
-              subtitle: Text(
-                '${online ? 'Online' : 'Offline'} · ${role.label}\n${item['hidden'] == true ? 'Đã cấm' : 'Đang hiển thị'} · ${locked || item['hidden'] == true ? 'Bị chặn' : 'Đang hoạt động'}',
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (name.isNotEmpty && email.isNotEmpty) Text(email),
+                  Text('${online ? 'Online' : 'Offline'} · ${role.label}'),
+                  Text(
+                    banned
+                        ? 'Đã cấm'
+                        : locked
+                        ? 'Bị khóa'
+                        : 'Được phép truy cập',
+                  ),
+                ],
               ),
               onTap: _busy ? null : () => _details(item),
             ),

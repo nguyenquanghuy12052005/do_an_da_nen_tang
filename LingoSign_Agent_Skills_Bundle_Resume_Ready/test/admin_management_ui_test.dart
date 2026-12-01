@@ -17,6 +17,7 @@ class ManagementGateway extends FirebaseAdminGateway {
   ManagementGateway()
     : super(FirebaseSession(TestAuth(), TestStore(), TestUser()));
   final actions = <String>[];
+  AdminItem? savedProfile;
   bool hidden = false;
   bool deleted = false;
   bool lessonDeleted = false;
@@ -34,6 +35,7 @@ class ManagementGateway extends FirebaseAdminGateway {
   @override
   Future<AdminItem> call(String action, [AdminItem data = const {}]) async {
     actions.add(action);
+    if (action == 'profileSave') savedProfile = data;
     if (action == 'profileVisibility') hidden = data['hidden'] as bool;
     if (action == 'profileDelete') deleted = true;
     if (action == 'delete') lessonDeleted = true;
@@ -148,6 +150,28 @@ void main() {
     expect(find.text('Khám phá ký hiệu'), findsNothing);
   });
 
+  testWidgets('editing a profile changes the name and keeps identifiers', (
+    tester,
+  ) async {
+    final gateway = ManagementGateway();
+    await openManagement(tester, gateway);
+    await tester.tap(find.text('Sửa hồ sơ').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(TextFormField), findsOneWidget);
+    expect(find.widgetWithText(SelectableText, 'learner'), findsOneWidget);
+    expect(
+      find.widgetWithText(SelectableText, 'learner@example.com'),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextFormField), '  Học viên mới  ');
+    await tester.tap(find.widgetWithText(FilledButton, 'Lưu'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(gateway.savedProfile, {'id': 'learner', 'label': 'Học viên mới'});
+    expect(find.text('Học viên mới'), findsOneWidget);
+    expect(find.text('learner@example.com'), findsOneWidget);
+  });
+
   testWidgets('activity opens for the selected user without asking for UID', (
     tester,
   ) async {
@@ -177,6 +201,8 @@ void main() {
     addTearDown(gateway.presenceChanges.close);
     await openManagement(tester, gateway);
     expect(find.textContaining('Offline'), findsOneWidget);
+    expect(find.text('Được phép truy cập'), findsOneWidget);
+    expect(find.textContaining('Đang hoạt động'), findsNothing);
     gateway.presenceChanges.add({
       'learner': [DateTime.now().toUtc()],
     });

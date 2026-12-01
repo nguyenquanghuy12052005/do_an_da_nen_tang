@@ -121,10 +121,14 @@ class FirebaseAdminGateway {
             if (before.data()?['deleted'] == true) {
               throw const AdminFailure('aborted');
             }
-            tx.set(target, {
-              'email': data['email'],
-              'label': data['label'],
-            }, SetOptions(merge: true));
+            if (before.exists) {
+              tx.update(target, {'label': data['label']});
+            } else {
+              if (!data.containsKey('email')) {
+                throw const AdminFailure('aborted');
+              }
+              tx.set(target, {'email': data['email'], 'label': data['label']});
+            }
           } else if (action == 'profileVisibility') {
             if (!before.exists || before.data()?['deleted'] == true) {
               throw const AdminFailure('aborted');

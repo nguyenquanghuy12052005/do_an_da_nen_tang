@@ -28,6 +28,9 @@ Khi mất mạng hoặc app bị tắt đột ngột, trạng thái hết hạn 
 đánh giá lại mỗi 15 giây. Nhiều thiết bị dùng chung tài khoản sẽ Online nếu còn
 ít nhất một thiết bị hoạt động. Thiết bị cần cập nhật app mới để gửi heartbeat.
 Người dùng có nút Xem, Sửa hồ sơ, Phân quyền, Cấm/Bỏ cấm và Đánh dấu xóa.
+Sửa hồ sơ chỉ cập nhật tên hiển thị. UID và email xuất hiện để đối chiếu.
+Online/Offline cho biết trạng thái kết nối của app. Được phép truy cập,
+Bị khóa và Đã cấm cho biết quyền của tài khoản.
 Lọc Đang hiển thị, Đã cấm hoặc Tất cả để quản lý người dùng.
 Cấm tài khoản chuyển phiên đã đăng nhập sang màn hình chặn khi nhận được
 trạng thái từ Firebase. Trường hidden đã có được dùng cho lệnh cấm, nên hồ sơ
